@@ -101,8 +101,16 @@ export interface AuditEvent {
 // The four pluggable interfaces.
 // ---------------------------------------------------------------------------
 
+// The call being decided. Passed alongside the AccessRequest, never inside it,
+// because the AccessRequest also goes to approval providers and audit, where
+// the raw arguments must not travel. A source reads it only when its decision
+// genuinely depends on the arguments (the hosted source: a policy predicate).
+export interface PolicyCall {
+  args: unknown;
+}
+
 export interface PolicySource {
-  evaluate(req: AccessRequest): Promise<Decision>;
+  evaluate(req: AccessRequest, call?: PolicyCall): Promise<Decision>;
 }
 
 export interface SecretSource {

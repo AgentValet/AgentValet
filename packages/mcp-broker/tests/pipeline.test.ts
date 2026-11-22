@@ -131,3 +131,15 @@ describe("pipeline audit conformance", () => {
     expect(audit.events.at(-1)!.outcome).toBe("denied");
   });
 });
+
+describe("pipeline → policy source: the call", () => {
+  it("hands the policy source the tool arguments alongside (not inside) the AccessRequest", async () => {
+    const seen: Array<{ req: AccessRequest; call: unknown }> = [];
+    const policy: PolicySource = { async evaluate(req, call) { seen.push({ req, call }); return allowDecision; } };
+    const audit = new MemoryAuditSink();
+    await runPipeline(deps({ audit, policy }), params, async () => ({ ran: true }));
+    expect(seen[0]!.call).toEqual({ args: params.args });
+    expect(JSON.stringify(seen[0]!.req)).not.toContain("topsecret-value");
+    assertConformant(audit.events.at(-1)!, params.args);
+  });
+});

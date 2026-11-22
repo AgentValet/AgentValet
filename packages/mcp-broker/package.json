@@ -1,7 +1,7 @@
 {
   "name": "@agentvalet/mcp-broker",
-  "version": "0.2.0",
-  "description": "Embeddable credential broker and policy enforcement for third-party MCP servers. Wrap once; every tool is policy-checked, credential-injected, and audited.",
+  "version": "0.2.1",
+  "description": "AgentValet is a credential broker for AI agents and MCP servers. Your agents never hold your keys. This package embeds the broker and policy checks in third-party MCP servers.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

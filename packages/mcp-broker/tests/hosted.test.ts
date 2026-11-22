@@ -84,6 +84,52 @@ describe("agentvalet policy source", () => {
     const d = await new AgentvaletPolicySource({ token: "t", fetch, agentId: "agt_x" }).evaluate(req);
     expect(d.effect).toBe("deny");
   });
+
+  // Broker gap (2026-11-22): a predicated deny on the target denied every
+  // broker call, because the access endpoint never saw the call.
+  const args = { query: "fine", to: "a@example.com" };
+
+  it("re-asks with the tool arguments when the endpoint says a predicate needs the call, and honours the new answer", async () => {
+    const { fetch, calls } = recorder((c) => {
+      const hasCall = !!(c.body as { context?: { request?: unknown } }).context?.request;
+      return { body: hasCall ? { decision: true, reason: "approved" } : { decision: false, reason: "denied_by_policy", needs_call_context: true } };
+    });
+    const d = await new AgentvaletPolicySource({ token: "t", fetch, agentId: "agt_x" }).evaluate(req, { args });
+    expect(calls).toHaveLength(2);
+    expect(calls[0].body).not.toHaveProperty("context.request");
+    expect(calls[1].body).toMatchObject({
+      resource: { type: "tool", id: "github-tools:create_issue" },
+      context: { session_id: "sess-1", args_fingerprint: "sha256:aa", request: { body: args } },
+    });
+    expect(d.effect).toBe("allow");
+  });
+
+  it("a deny on the re-ask stays a deny", async () => {
+    const { fetch, calls } = recorder((c) => ({
+      body: (c.body as { context?: { request?: unknown } }).context?.request
+        ? { decision: false, reason: "denied_by_policy" }
+        : { decision: false, reason: "denied_by_policy", needs_call_context: true },
+    }));
+    const d = await new AgentvaletPolicySource({ token: "t", fetch, agentId: "agt_x" }).evaluate(req, { args });
+    expect(calls).toHaveLength(2);
+    expect(d.effect).toBe("deny");
+  });
+
+  it("arguments never leave the server when the first answer does not need them", async () => {
+    for (const body of [{ decision: true, reason: "approved" }, { decision: false, reason: "scope_not_granted" }]) {
+      const { fetch, calls } = recorder(() => ({ body }));
+      await new AgentvaletPolicySource({ token: "t", fetch, agentId: "agt_x" }).evaluate(req, { args });
+      expect(calls).toHaveLength(1);
+      expect(JSON.stringify(calls[0].body)).not.toContain("a@example.com");
+    }
+  });
+
+  it("no call given: the hint cannot be acted on, so the deny stands after one ask", async () => {
+    const { fetch, calls } = recorder(() => ({ body: { decision: false, needs_call_context: true } }));
+    const d = await new AgentvaletPolicySource({ token: "t", fetch, agentId: "agt_x" }).evaluate(req);
+    expect(calls).toHaveLength(1);
+    expect(d.effect).toBe("deny");
+  });
 });
 
 describe("agentvalet secret source", () => {

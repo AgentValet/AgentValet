@@ -111,7 +111,7 @@ export async function runPipeline(
   // 1. Evaluate policy. Fail closed on an unreachable/broken source.
   let decision: Decision;
   try {
-    decision = await deps.policy.evaluate(req);
+    decision = await deps.policy.evaluate(req, { args: params.args });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     const failDecision: Decision = { effect: "deny", policyId: "unavailable", version: "0" };

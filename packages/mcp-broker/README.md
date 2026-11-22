@@ -149,6 +149,24 @@ best implementation of each:
 Pass a scheme string (`"file:"`, `"env:"`, `"jsonl:"`, `"authzen:"`,
 `"agentvalet:"`) or your own implementation object. Both work everywhere.
 
+### The hosted token
+
+The `agentvalet:` sources authenticate with an AgentValet agent JWT, read from
+`AGENTVALET_TOKEN` or passed as `{ token }`. AgentValet agent tokens are
+short-lived: the proxy is moving to refuse any whose lifetime (`exp - iat`) is
+over 300 s, and they must carry `exp` and `iat`. So a long-lived token pasted
+into `AGENTVALET_TOKEN` will stop working. Use one of:
+
+- **The function form (recommended).** Pass `token` as a function. It is called
+  for every request, so it can mint a fresh 60 s token each time:
+
+  ```typescript
+  new AgentvaletPolicySource({ token: () => mintAgentJwt() });
+  ```
+
+- **A static token of 300 s or less**, only for a process that finishes inside
+  that lifetime.
+
 ## What the audit records
 
 Each tool call emits one event: caller identity, server and tool, an args
