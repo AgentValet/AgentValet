@@ -6,8 +6,88 @@ on:
         description: "Pack and validate only, do not publish"
         type: boolean
         default: false
+      npmjs:
+        description: "Also try npmjs.com (waits for the npm-publish reviewer; skips itself if NPM_TOKEN is missing or expired)"
+        type: boolean
+        default: true
+
 jobs:
-  publish:
+  # Primary path: GitHub Packages (npm.pkg.github.com), authenticated by this
+  # run's GITHUB_TOKEN. No stored secret, so nothing here can expire.
+  # The package lives under the repo owner's scope (@agentvalet), and
+  # package.json's repository.url points at this repo, so GitHub links the
+  # package to AgentValet/AgentValet and it inherits the repo's visibility.
+  #
+  # The registry is set for the @agentvalet scope by setup-node (it writes
+  # `@agentvalet:registry=https://npm.pkg.github.com` to the job's .npmrc)
+  # rather than by publishConfig in package.json: a publishConfig.registry
+  # would also redirect the npmjs.com job below and the mirror's release.yml.
+  publish-github:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.exists.outputs.version }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: "@agentvalet"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @agentvalet/mcp-broker build
+      - name: Skip if this version is already on GitHub Packages
+        id: exists
+        working-directory: packages/mcp-broker
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          v=$(node -p "require('./package.json').version")
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if npm view "@agentvalet/mcp-broker@$v" version >/dev/null 2>&1; then
+            echo "::notice::@agentvalet/mcp-broker@$v is already on GitHub Packages; nothing to publish."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish to GitHub Packages
+        if: steps.exists.outputs.skip != 'true'
+        working-directory: packages/mcp-broker
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm publish ${{ inputs.dry_run && '--dry-run' || '' }}
+
+  # Consumer check on a fresh runner: no checkout, no workspace, just the
+  # registry line a consumer adds and a token with packages: read.
+  verify-github:
+    needs: publish-github
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    permissions:
+      packages: read
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://npm.pkg.github.com
+          scope: "@agentvalet"
+      - name: Install from GitHub Packages into an empty directory
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.publish-github.outputs.version }}
+        run: |
+          npm view "@agentvalet/mcp-broker@$VERSION" name version dist.tarball
+          dir=$(mktemp -d) && cd "$dir" && npm init -y >/dev/null
+          npm install "@agentvalet/mcp-broker@$VERSION" @modelcontextprotocol/sdk
+          node --input-type=module -e "const m = await import('@agentvalet/mcp-broker'); if (typeof m.broker !== 'function') { console.error('broker export missing'); process.exit(1) } console.log('ok', Object.keys(m).join(','))"
+
+  # Secondary path: npmjs.com. Kept for when a working NPM_TOKEN is back, but
+  # it must never fail the run: with no token, or a token npm rejects, it
+  # writes a warning and skips the publish.
+  publish-npmjs:
+    if: inputs.npmjs
     runs-on: ubuntu-latest
     environment: npm-publish   # required-reviewer gate; NPM_TOKEN is an environment secret
     permissions:
@@ -21,9 +101,24 @@ jobs:
           node-version: 20
           registry-url: https://registry.npmjs.org
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @agentvalet/mcp-broker build
+      - name: Check NPM_TOKEN
+        id: token
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "::warning::NPM_TOKEN is not set in the npm-publish environment; skipping the npmjs.com publish."
+          elif ! npm whoami --registry https://registry.npmjs.org >/dev/null 2>&1; then
+            echo "::warning::npmjs.com rejected NPM_TOKEN (expired or revoked); skipping the npmjs.com publish."
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.token.outputs.ok == 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.token.outputs.ok == 'true'
+        run: pnpm --filter @agentvalet/mcp-broker build
       - name: Publish with provenance
+        if: steps.token.outputs.ok == 'true'
         working-directory: packages/mcp-broker
         run: npm publish --access public --provenance ${{ inputs.dry_run && '--dry-run' || '' }}
         env:

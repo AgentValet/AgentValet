@@ -15,6 +15,25 @@ AgentValet enforcement inside your own MCP server.
 
 ## Install
 
+The package is published to GitHub Packages, not npmjs.com. npmjs.com stops
+at 0.1.1, so `npm install @agentvalet/mcp-broker` without the setup below
+gets an old version.
+
+Point the `@agentvalet` scope at GitHub Packages in your project's `.npmrc`:
+
+```ini
+@agentvalet:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+GitHub Packages asks for a token even to install a public package. Use a
+GitHub personal access token (classic) with the `read:packages` scope, exported
+as `GITHUB_TOKEN`; in GitHub Actions, the job's own `GITHUB_TOKEN` with
+`permissions: packages: read` works. Keep the token out of the committed file:
+the `${GITHUB_TOKEN}` above is read from the environment at install time.
+
+Then install as usual:
+
 ```bash
 npm install @agentvalet/mcp-broker
 ```

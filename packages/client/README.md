@@ -11,7 +11,7 @@ Claude Desktop, Cursor, or another MCP-aware host, install
 instead and call `use_platform` — you get the same guarantees with no code.
 
 Building your own MCP *server* and want to enforce policy inside it? That's
-[`@agentvalet/mcp-broker`](https://www.npmjs.com/package/@agentvalet/mcp-broker).
+[`@agentvalet/mcp-broker`](https://github.com/AgentValet/AgentValet/pkgs/npm/mcp-broker).
 
 ## Install
 
